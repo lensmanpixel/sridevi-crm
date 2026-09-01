@@ -312,6 +312,7 @@ footer{text-align:center;font-size:.7rem;color:var(--muted);padding:16px}
           <button class="btn sm gold" id="btnRepXlsx">⬇ Excel</button>
           <button class="btn sm ghost" id="btnRepCsv">⬇ CSV</button>
           <button class="btn sm ghost" id="btnRepPrint">🖨 Print</button>
+          <button class="btn sm ghost" id="btnRepEmail">✉️ Email</button>
         </span>
       </div>
       <div class="table-wrap" style="border:0" id="reportTableWrap"><div class="empty">Click "Generate" to build a report.</div></div>
@@ -357,6 +358,7 @@ footer{text-align:center;font-size:.7rem;color:var(--muted);padding:16px}
       <div class="field"><label>Full name *</label><input id="tmName" placeholder="e.g. K. Lakshmi"></div>
       <div class="field"><label>Phone</label><input id="tmPhone" type="tel" placeholder="10-digit mobile"></div>
     </div>
+    <div class="field"><label>Email</label><input id="tmEmail" type="email" placeholder="name@example.com"></div>
     <div class="frow">
       <div class="field"><label>Room *</label><select id="tmRoom"></select></div>
       <div class="field"><label>Reg. / page no.</label><input id="tmReg" placeholder="Register page"></div>
@@ -445,6 +447,52 @@ function toast(msg,type="ok"){
   el.className="toastmsg "+(type==="err"?"err":"ok");
   el.textContent=msg;box.appendChild(el);
   setTimeout(()=>{el.style.opacity="0";el.style.transition="opacity .3s";setTimeout(()=>el.remove(),350)},2800);
+}
+
+/* ============================================================
+   GMAIL — compose links (no OAuth/backend; opens Gmail's own
+   web compose window using whichever Google account is signed
+   in in this browser)
+============================================================ */
+function gmailCompose({to="",subject="",body=""}){
+  const q=new URLSearchParams({view:"cm",fs:"1",to,su:subject,body});
+  window.open("https://mail.google.com/mail/?"+q.toString(),"_blank","noopener");
+}
+
+function emailTenant(id){
+  const t=getTenant(id);if(!t)return;
+  let to=t.email||"";
+  if(!to)to=(prompt(`No email saved for ${t.name}. Enter an email to compose to (or leave blank):`,"")||"").trim();
+  const bal=tenantBalance(t);
+  const lines=[
+    `Dear ${t.name},`,"",
+    `Room: ${t.room}    Reg. No: ${t.regNo||"—"}`,
+    `Monthly rent: ${INR(t.rent)}`,
+    `Total billed: ${INR(tenantBilled(t))}`,
+    `Total paid: ${INR(tenantPaid(t))}`,
+    `Balance due: ${INR(bal)}`,"",
+    bal>0?"Kindly clear the pending balance at your earliest convenience.":"Thank you — your account is fully settled.","",
+    "Regards,","Sridevi Women's Hostel"
+  ];
+  gmailCompose({to,subject:`Sridevi Women's Hostel — ${bal>0?"Payment reminder":"Payment receipt"} for ${t.name}`,body:lines.join("\n")});
+}
+
+function emailPaymentReceipt(id){
+  const p=db.payments.find(x=>x.id===id);if(!p)return;
+  const t=getTenant(p.tenantId);if(!t)return;
+  let to=t.email||"";
+  if(!to)to=(prompt(`No email saved for ${t.name}. Enter an email to compose to (or leave blank):`,"")||"").trim();
+  const lines=[
+    `Dear ${t.name},`,"",
+    "We confirm receipt of your payment:","",
+    `Date: ${fmtDate(p.date)}`,
+    `Amount: ${INR(p.amount)}`,
+    `For month: ${fmtMonth(p.month)}`,
+    `Mode: ${p.mode||"—"}`
+  ];
+  if(p.note)lines.push(`Note: ${p.note}`);
+  lines.push("",`Current balance: ${INR(tenantBalance(t))}`,"","Thank you,","Sridevi Women's Hostel");
+  gmailCompose({to,subject:`Sridevi Women's Hostel — Payment receipt for ${fmtMonth(p.month)}`,body:lines.join("\n")});
 }
 
 /* ============================================================
@@ -565,7 +613,7 @@ function renderTenants(){
       <td class="right num">${INR(t.rent)}</td><td class="right num">${INR(billed)}</td><td class="right num money-pos">${INR(paid)}</td>
       <td class="right num ${bal>0?"money-neg":""}">${INR(bal)}</td>
       <td><span class="badge ${bc}">${st}</span></td>
-      <td><button class="icon-btn" onclick="editTenant(${t.id})" title="Edit">✏️</button> <button class="icon-btn del" onclick="deleteTenant(${t.id})" title="Delete">🗑</button></td></tr>`;
+      <td><button class="icon-btn" onclick="editTenant(${t.id})" title="Edit">✏️</button> <button class="icon-btn" onclick="emailTenant(${t.id})" title="Email via Gmail">✉️</button> <button class="icon-btn del" onclick="deleteTenant(${t.id})" title="Delete">🗑</button></td></tr>`;
     if(isExp){
       const bills=db.bills.filter(b=>b.tenantId===t.id).sort((a,b)=>b.month.localeCompare(a.month));
       const pays=db.payments.filter(p=>p.tenantId===t.id).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
@@ -590,14 +638,14 @@ function toggleTenantRow(id){expandedTenant=expandedTenant===id?null:id;renderTe
 
 $("btnAddTenant").addEventListener("click",()=>{
   $("tmId").value="";$("tmTitle").textContent="Add tenant";
-  $("tmName").value="";$("tmPhone").value="";$("tmReg").value="";$("tmRent").value="5500";$("tmOldDue").value="0";$("tmJoin").value=todayISO();$("tmStatus").value="active";$("tmRemarks").value="";
+  $("tmName").value="";$("tmPhone").value="";$("tmEmail").value="";$("tmReg").value="";$("tmRent").value="5500";$("tmOldDue").value="0";$("tmJoin").value=todayISO();$("tmStatus").value="active";$("tmRemarks").value="";
   populateRoomSelect();openModal("ovTenant");
 });
 
 function editTenant(id){
   const t=getTenant(id);if(!t)return;
   $("tmId").value=t.id;$("tmTitle").textContent="Edit tenant";
-  $("tmName").value=t.name;$("tmPhone").value=t.phone;$("tmReg").value=t.regNo;$("tmRent").value=t.rent;$("tmOldDue").value=t.openingDue;$("tmJoin").value=t.joinDate||"";$("tmStatus").value=t.status;$("tmRemarks").value=t.remarks||"";
+  $("tmName").value=t.name;$("tmPhone").value=t.phone;$("tmEmail").value=t.email||"";$("tmReg").value=t.regNo;$("tmRent").value=t.rent;$("tmOldDue").value=t.openingDue;$("tmJoin").value=t.joinDate||"";$("tmStatus").value=t.status;$("tmRemarks").value=t.remarks||"";
   populateRoomSelect(t.room);openModal("ovTenant");
 }
 
@@ -620,6 +668,7 @@ function populateRoomSelect(current){
 $("tmSave").addEventListener("click",()=>{
   const name=$("tmName").value.trim();
   const phone=$("tmPhone").value.trim();
+  const email=$("tmEmail").value.trim();
   const room=$("tmRoom").value;
   const regNo=$("tmReg").value.trim();
   const rent=+$("tmRent").value||0;
@@ -634,10 +683,10 @@ $("tmSave").addEventListener("click",()=>{
   const existId=+$("tmId").value;
   if(existId){
     const t=getTenant(existId);if(!t)return;
-    Object.assign(t,{name,phone,room,regNo,rent,openingDue,joinDate,status,remarks});
+    Object.assign(t,{name,phone,email,room,regNo,rent,openingDue,joinDate,status,remarks});
     toast(`Updated ${name}`);
   }else{
-    db.tenants.push({id:nextId(db.tenants),name,phone,room,regNo,rent,openingDue,joinDate,status,remarks});
+    db.tenants.push({id:nextId(db.tenants),name,phone,email,room,regNo,rent,openingDue,joinDate,status,remarks});
     toast(`Added ${name}`);
   }
   save();closeModal("ovTenant");renderAll();
@@ -672,7 +721,7 @@ function renderPayments(){
     <td>${fmtDate(p.date)}</td><td>${esc(t?t.name:"?")}</td><td>${esc(t?t.room:"")}</td>
     <td>${fmtMonth(p.month)}</td><td>${esc(p.mode||"")}</td><td>${esc(p.note||"")}</td>
     <td class="right num money-pos">${INR(p.amount)}</td>
-    <td><button class="icon-btn del" onclick="deletePayment(${p.id})" title="Delete">🗑</button></td>
+    <td><button class="icon-btn" onclick="emailPaymentReceipt(${p.id})" title="Email receipt via Gmail">✉️</button> <button class="icon-btn del" onclick="deletePayment(${p.id})" title="Delete">🗑</button></td>
   </tr>`}).join("");
   $("payFoot").innerHTML=`<tr><td colspan="6">Total (${pays.length} payments)</td><td class="right money-pos">${INR(total)}</td><td></td></tr>`;
 }
@@ -859,9 +908,9 @@ $("btnRunReport").addEventListener("click",()=>{
     const tBal=rows.reduce((s,r)=>s+r[6],0);
     rows.push(["TOTAL","","","",rows.reduce((s,r)=>s+r[4],0),rows.reduce((s,r)=>s+r[5],0),tBal,""]);
   }else if(type==="all"){
-    headers=["Name","Room","Reg","Phone","Rent","Opening Due","Total Billed","Total Paid","Balance","Status","Remarks"];
+    headers=["Name","Room","Reg","Phone","Email","Rent","Opening Due","Total Billed","Total Paid","Balance","Status","Remarks"];
     reportTitle="All Tenants — Full Position";
-    rows=db.tenants.sort((a,b)=>String(a.room).localeCompare(String(b.room),undefined,{numeric:true})).map(t=>[t.name,t.room,t.regNo,t.phone,t.rent,t.openingDue,tenantBilled(t),tenantPaid(t),tenantBalance(t),tenantStatus(t),t.remarks]);
+    rows=db.tenants.sort((a,b)=>String(a.room).localeCompare(String(b.room),undefined,{numeric:true})).map(t=>[t.name,t.room,t.regNo,t.phone,t.email||"",t.rent,t.openingDue,tenantBilled(t),tenantPaid(t),tenantBalance(t),tenantStatus(t),t.remarks]);
   }else if(type==="payments"){
     headers=["Date","Tenant","Room","For Month","Mode","Note","Amount"];
     reportTitle=month?`Payments Register — ${fmtMonth(month)}`:"Payments Register — All";
@@ -926,6 +975,15 @@ $("btnRepPrint").addEventListener("click",()=>{
   html+="</tbody></table>";
   $("printArea").innerHTML=html;
   setTimeout(()=>window.print(),200);
+});
+
+// Email (Gmail compose)
+$("btnRepEmail").addEventListener("click",()=>{
+  if(!reportData||!reportData.length){toast("Generate a report first","err");return}
+  const moneyIdx=reportHeaders.map((h,i)=>h.match(/rent|billed|paid|balance|pending|collected|amount|opening|due/i)?i:-1).filter(i=>i>=0);
+  const lines=[reportTitle,`Generated ${new Date().toLocaleString("en-IN")}`,"",reportHeaders.join(" | ")];
+  reportData.forEach(r=>lines.push(r.map((c,ci)=>moneyIdx.includes(ci)&&typeof c==="number"?INR(c):String(c??"")).join(" | ")));
+  gmailCompose({to:"",subject:`Sridevi Women's Hostel — ${reportTitle}`,body:lines.join("\n")});
 });
 
 /* ============================================================
